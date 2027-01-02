@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "deity-informant-68000"
-version = "0.1.2"
+version = "0.1.3"
 description = "68000 instruction effects for Deity Informant IR"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -25,12 +25,15 @@ dev = [
     "black",
     "build",
     "capstone>=5,<6",
+    "deptry",
+    "import-linter",
     "pylint",
     "pysayme>=0.17",
     "pytest",
     "pytest-cov",
     "pytest-timeout",
     "pytest-xdist",
+    "pyyaml",
 ]
 
 [tool.setuptools]
@@ -63,7 +66,34 @@ disable = [
 ]
 
 [tool.pysayme]
-roots = ["deity_informant_68000", "tests"]
+roots = ["deity_informant_68000", "tests", "tools"]
 strict-roots = true
 strict-reasons = true
 behaviour = true
+
+[tool.importlinter]
+root_package = "deity_informant_68000"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "A provider decodes to IR effects and neither lifts, compiles nor runs processes"
+type = "forbidden"
+source_modules = ["deity_informant_68000"]
+forbidden_modules = [
+    "deity_informant",
+    "deity_informant_6502",
+    "deity_informant_6809",
+    "deity_informant_analysis",
+    "deity_informant_emitc",
+    "deity_informant_evidence",
+    "deity_informant_z80",
+    "deity_informant_zcode",
+    "llvm_irbridge",
+    "subprocess",
+    "urllib",
+]
+
+[tool.deptry]
+optional_dependencies_dev_groups = ["dev"]
+
+[tool.boundaries.extras]

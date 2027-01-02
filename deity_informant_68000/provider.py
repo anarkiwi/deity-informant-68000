@@ -7,7 +7,6 @@ from deity_informant_ir import Instruction, Op, Opcode as O, Provider, Site, Val
 from . import _alu as alu
 from ._ir import (
     ADDRESS_BITS,
-    FETCH_BYTES,
     MOD,
     REGISTER_BYTES,
     A,
@@ -581,7 +580,8 @@ class M68000(Provider):
 
     name = "68000"
     register_bytes = REGISTER_BYTES
-    fetch_bytes = FETCH_BYTES
+    #: The longest encoding: an opcode, a long immediate and a long address.
+    fetch_bytes = 10
     address_bits = ADDRESS_BITS
 
     @staticmethod

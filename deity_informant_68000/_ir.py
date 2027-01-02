@@ -9,8 +9,6 @@ from deity_informant_ir.provider import Builder as _Builder, const
 #: The 24 address lines.
 ADDRESS_BITS = 24
 MOD = 1 << ADDRESS_BITS
-#: The longest encoding: an opcode, a long immediate and a long address.
-FETCH_BYTES = 10
 
 
 class Registers(NamedTuple):
