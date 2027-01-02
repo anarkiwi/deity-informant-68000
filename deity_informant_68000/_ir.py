@@ -6,10 +6,6 @@ from typing import NamedTuple
 from deity_informant_ir import Opcode as O, Value
 from deity_informant_ir.provider import Builder as _Builder, const
 
-#: The 24 address lines.
-ADDRESS_BITS = 24
-MOD = 1 << ADDRESS_BITS
-
 
 class Registers(NamedTuple):
     """The register file: D0 to D7, A0 to A7, the user stack pointer and SR, low byte first.
@@ -32,7 +28,6 @@ class Registers(NamedTuple):
 
 
 _LAYOUT = Struct("<17IH")
-REGISTER_BYTES = _LAYOUT.size
 D = tuple(Value("r", 4 * i, 4, ()) for i in range(8))
 A = tuple(Value("r", 32 + 4 * i, 4, ()) for i in range(8))
 SP = A[7]
@@ -57,8 +52,10 @@ def top(value):
 class Builder(_Builder):
     """A big-endian CPU of 16-bit words, whose stack grows down from A7."""
 
-    address_bits = ADDRESS_BITS
+    #: The 24 address lines.
+    address_bits = 24
     pointer_bytes = 4
+    byte_order = "big"
 
     def immediate(self, width, role="operand"):
         """A big-endian operand. Its origins follow the value's bytes, least significant first.
@@ -71,12 +68,11 @@ class Builder(_Builder):
     def copy(self, value):
         return self.op(O.COPY, value)
 
-    def zext(self, value, width):
-        if value.width == width:
-            return value
+    def zext(self, value, width=None):
+        """A value widened with zeros, whose constant keeps its origins."""
         if value.space == "c":
-            return const(value.offset, width, value.origins)
-        return self.op(O.INT_ZEXT, value, dst=self.temp(width))
+            return const(value.offset, width or self.pointer_bytes, value.origins)
+        return super().zext(value, width)
 
     def sext(self, value, width):
         if value.width == width:
@@ -87,13 +83,12 @@ class Builder(_Builder):
         flipped = self.op(O.INT_XOR, self.zext(value, width), sign)
         return self.op(O.INT_SUB, flipped, sign)
 
-    def add(self, left, right):
-        """Add, folding two constants."""
-        if isinstance(right, int):
-            right = const(right, left.width)
-        if left.space == right.space == "c":
-            return const(left.offset + right.offset, left.width, left.origins + right.origins)
-        return self.op(O.INT_ADD, left, right)
+    def add(self, left, right, width=None):
+        """A sum whose folded constant keeps the origins of both."""
+        total = super().add(left, right, width)
+        if total.space != "c":
+            return total
+        return const(total.offset, total.width, left.origins + getattr(right, "origins", ()))
 
     def _cells(self, address, width):
         """The bus addresses of a big-endian value, from its most significant byte. A word is an
@@ -101,12 +96,12 @@ class Builder(_Builder):
         for i in range(0, width, 2):
             at = self.add(address, i) if i else address
             if at.space == "c":
-                at = const(at.offset % MOD, 4, at.origins)
+                at = const(at.offset % self.modulus, 4, at.origins)
                 yield at
                 if width > 1:
                     yield const(at.offset | 1, 4, at.origins)
             else:
-                at = self.op(O.INT_AND, at, MOD - 1)
+                at = self.op(O.INT_AND, at, self.modulus - 1)
                 yield at
                 if width > 1:
                     yield self.op(O.INT_OR, at, 1)
@@ -115,23 +110,23 @@ class Builder(_Builder):
         cells = [(at, width - 1 - i) for i, at in enumerate(self._cells(address, width))]
         return cells[2:] + cells[:2] if low_first else cells
 
-    def load(self, address, width, *, low_first=False):
+    def load(self, address, role="data", width=1, *, low_first=False):
         """Read into a temporary, a long as two words."""
         value = self.temp(width)
         for at, i in self._order(address, width, low_first):
-            self.bus("read", at, part(value, 1, i))
+            self.bus("read", at, part(value, 1, i), role)
         return value
 
-    def store(self, address, value, *, low_first=False):
+    def store(self, address, value, role="data", *, low_first=False):
         """Write a value, a long as two words."""
         for at, i in self._order(address, value.width, low_first):
-            self.bus("write", at, part(value, 1, i))
+            self.bus("write", at, part(value, 1, i), role)
 
     def push(self, value, **order):
         self.op(O.INT_SUB, SP, value.width, dst=SP)
         self.store(SP, value, **order)
 
     def pull(self, width):
-        value = self.load(SP, width)
+        value = self.load(SP, width=width)
         self.op(O.INT_ADD, SP, width, dst=SP)
         return value

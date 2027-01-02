@@ -6,9 +6,6 @@ from deity_informant_ir import Instruction, Op, Opcode as O, Provider, Site, Val
 
 from . import _alu as alu
 from ._ir import (
-    ADDRESS_BITS,
-    MOD,
-    REGISTER_BYTES,
     A,
     CCR,
     D,
@@ -16,6 +13,7 @@ from ._ir import (
     SR,
     USP,
     Builder,
+    Registers,
     const,
     part,
 )
@@ -44,7 +42,7 @@ class _Operand(NamedTuple):
     address: Value | None = None
 
     def load(self):
-        return self.value or self.b.load(self.address, self.width)
+        return self.value or self.b.load(self.address, width=self.width)
 
     def store(self, value, **order):
         if self.value:
@@ -107,22 +105,22 @@ def _size(code):
 
 def _jump(b, target):
     if target.space == "c":
-        return Op(O.BRANCH, (), aux=target.offset % MOD)
-    return Op(O.BRANCHIND, (b.op(O.INT_AND, target, MOD - 1),))
+        return Op(O.BRANCH, (), aux=target.offset % b.modulus)
+    return Op(O.BRANCHIND, (b.op(O.INT_AND, target, b.modulus - 1),))
 
 
 def _call(b, target):
     saved = const(b.fall, 4)
     if target.space != "c":
-        target = b.op(O.INT_AND, target, MOD - 1)
+        target = b.op(O.INT_AND, target, b.modulus - 1)
         b.push(saved)
         return Op(O.BRANCHIND, (target,))
     b.push(saved)
-    return Op(O.CALL, (saved,), aux=target.offset % MOD)
+    return Op(O.CALL, (saved,), aux=target.offset % b.modulus)
 
 
 def _return(b):
-    return Op(O.RETURN, (b.op(O.INT_AND, b.pull(4), MOD - 1),))
+    return Op(O.RETURN, (b.op(O.INT_AND, b.pull(4), b.modulus - 1),))
 
 
 def _leave(b, condition):
@@ -184,7 +182,7 @@ def _move_peripheral(b, code):
         if code & 0x80:
             b.store(at, part(register, 1, index))
         else:
-            b.move(part(register, 1, index), b.load(at, 1))
+            b.move(part(register, 1, index), b.load(at))
 
 
 def _immediates(b, code):
@@ -300,7 +298,7 @@ def _move_multiple(b, code):
     for i, target in enumerate(chosen):
         at = b.add(address, i * width) if i else address
         if loading:
-            b.move(target, b.sext(b.load(at, width), 4))
+            b.move(target, b.sext(b.load(at, width=width), 4))
         else:
             b.store(at, part(target, width))
     if kind == _INC:
@@ -424,7 +422,7 @@ def _decrement_branch(b, code, condition):
     counter = part(D[code & 7], 2)
     b.op(O.INT_SUB, counter, 1, dst=counter)
     more = b.op(O.INT_NOTEQUAL, counter, 0xFFFF)
-    return Op(O.CBRANCH, (more,), aux=target.offset % MOD)
+    return Op(O.CBRANCH, (more,), aux=target.offset % b.modulus)
 
 
 def _branch(b, code):
@@ -436,7 +434,7 @@ def _branch(b, code):
         return _jump(b, target)
     if number == 1:
         return _call(b, target)
-    return Op(O.CBRANCH, (alu.condition(b, number),), aux=target.offset % MOD)
+    return Op(O.CBRANCH, (alu.condition(b, number),), aux=target.offset % b.modulus)
 
 
 def _quick_move(b, code):
@@ -451,9 +449,9 @@ def _pair(b, code, operation, width, **options):
     numbers = code & 7, code >> 9 & 7
     if code & 8:
         low_first = width == 4
-        right = b.load(_address(b, _DEC, numbers[0], width), width, low_first=low_first)
+        right = b.load(_address(b, _DEC, numbers[0], width), width=width, low_first=low_first)
         address = _address(b, _DEC, numbers[1], width)
-        left = b.load(address, width, low_first=low_first)
+        left = b.load(address, width=width, low_first=low_first)
         b.store(address, operation(b, left, right, **options), low_first=low_first)
     else:
         right, left = (part(D[n], width) for n in numbers)
@@ -528,8 +526,8 @@ def _compare(b, code):
         alu.subtract(b, A[code >> 9 & 7], value, compare=True)
     elif code & 0x138 == 0x108:
         width = _size(code)
-        right = b.load(_address(b, _INC, code & 7, width), width)
-        left = b.load(_address(b, _INC, code >> 9 & 7, width), width)
+        right = b.load(_address(b, _INC, code & 7, width), width=width)
+        left = b.load(_address(b, _INC, code >> 9 & 7, width), width=width)
         alu.subtract(b, left, right, compare=True)
     elif code & 0x100:
         _by_line(b, code, 5, _DATA)
@@ -579,15 +577,15 @@ class M68000(Provider):
     """Lift a single instruction at a caller-supplied site."""
 
     name = "68000"
-    register_bytes = REGISTER_BYTES
+    register_bytes = len(Registers().pack())
     #: The longest encoding: an opcode, a long immediate and a long address.
     fetch_bytes = 10
-    address_bits = ADDRESS_BITS
+    address_bits = Builder.address_bits
 
     @staticmethod
     def effects(site: Site, data: bytes) -> Instruction:
         """Consume exactly one instruction from the beginning of data."""
-        if not 0 <= site.pc.offset < MOD:
+        if not 0 <= site.pc.offset < 1 << M68000.address_bits:
             raise ValueError("PC outside 68000 address space")
         if site.pc.offset & 1:
             raise NotImplementedError("an odd PC requires an exception model")
