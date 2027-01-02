@@ -5,7 +5,7 @@ and `address_bits`. `M68000.effects(site, data)` implements the IR v1 `Instructi
 Supply consecutive bytes in fetch order, including any wrapping tail at
 address zero. `FETCH_BYTES` is the longest encoding. The provider consumes one
 instruction and preserves the site's mapping and variant. A truncated instruction
-or out-of-range PC raises `ValueError`.
+raises the IR's `Truncated`, a `ValueError`, and an out-of-range PC raises `ValueError`.
 
 ## Supported encodings
 
@@ -45,7 +45,8 @@ last. They include the read that CLR, Scc and MOVE from SR make of the memory th
 
 ## Verification
 
-The [tests](../tests/test_provider.py) execute the emitted operations on every vector of
+The [tests](../tests/test_provider.py) execute the emitted operations on the IR's reference
+interpreter for every vector of
 [SingleStepTests](https://github.com/SingleStepTests/m68000), generated from MAME's microcoded
 68000, and compare registers, memory and the order of data accesses. Vectors that start in user
 mode or make an address error are outside the provider's scope. Condition codes the manual leaves
@@ -53,3 +54,6 @@ undefined follow the vectors, as does LINK A7, which stores the stack pointer's 
 
 The opcodes the provider accepts are compared with those
 [Capstone](https://www.capstone-engine.org/) decodes.
+
+The IR's conformance suite also probes each instruction at the last address of memory,
+which is odd, so it ends there with the provider's refusal of an odd PC.
