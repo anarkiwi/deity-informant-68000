@@ -2,10 +2,24 @@
 
 from typing import NamedTuple
 
-from deity_informant_ir import Instruction, Op, Opcode as O, Site, Value
+from deity_informant_ir import Instruction, Op, Opcode as O, Provider, Site, Value
 
 from . import _alu as alu
-from ._ir import A, CCR, D, MOD, SP, SR, USP, Builder, const, part
+from ._ir import (
+    ADDRESS_BITS,
+    FETCH_BYTES,
+    MOD,
+    REGISTER_BYTES,
+    A,
+    CCR,
+    D,
+    SP,
+    SR,
+    USP,
+    Builder,
+    const,
+    part,
+)
 
 #: Operand kinds: the mode, and past 6 the register of mode 7.
 _DN, _AN, _IND, _INC, _DEC, _DISP, _INDEX, _WORD, _LONG, _PC, _PC_INDEX, _IMM = range(12)
@@ -152,7 +166,7 @@ def _bit_operation(b, code, number):
     width = operand.width
     mask = b.op(O.INT_LEFT, const(1, width), b.op(O.INT_AND, number, 8 * width - 1))
     value = operand.load()
-    clear = b.test(O.INT_EQUAL, b.op(O.INT_AND, value, mask), 0)
+    clear = b.op(O.INT_EQUAL, b.op(O.INT_AND, value, mask), 0)
     if kind == 1:
         operand.store(b.op(O.INT_XOR, value, mask))
     elif kind == 2:
@@ -410,7 +424,7 @@ def _decrement_branch(b, code, condition):
         _leave(b, condition)
     counter = part(D[code & 7], 2)
     b.op(O.INT_SUB, counter, 1, dst=counter)
-    more = b.test(O.INT_NOTEQUAL, counter, 0xFFFF)
+    more = b.op(O.INT_NOTEQUAL, counter, 0xFFFF)
     return Op(O.CBRANCH, (more,), aux=target.offset % MOD)
 
 
@@ -562,8 +576,13 @@ _LINES = (
 )
 
 
-class M68000:
+class M68000(Provider):
     """Lift a single instruction at a caller-supplied site."""
+
+    name = "68000"
+    register_bytes = REGISTER_BYTES
+    fetch_bytes = FETCH_BYTES
+    address_bits = ADDRESS_BITS
 
     @staticmethod
     def effects(site: Site, data: bytes) -> Instruction:

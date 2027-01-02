@@ -1,6 +1,7 @@
 # 68000 instruction effects
 
-`M68000.effects(site, data)` implements the IR v1 `InstructionEffects` protocol.
+`M68000` subclasses the IR `Provider` and declares `name`, `register_bytes`, `fetch_bytes`
+and `address_bits`. `M68000.effects(site, data)` implements the IR v1 `InstructionEffects` protocol.
 Supply consecutive bytes in fetch order, including any wrapping tail at
 address zero. `FETCH_BYTES` is the longest encoding. The provider consumes one
 instruction and preserves the site's mapping and variant. A truncated instruction

@@ -32,7 +32,7 @@ def negative(b, value):
 
 def zero(b, value, *, sticky=False):
     """Z of a result. A multiple-precision one only clears it."""
-    found = b.shift(b.test(O.INT_EQUAL, value, 0), 2)
+    found = b.shift(b.op(O.INT_EQUAL, value, 0), 2)
     return b.op(O.INT_AND, found, CCR) if sticky else found
 
 
@@ -56,7 +56,7 @@ def _arithmetic(b, opcode, left, right, *, extend, changed):
         either = b.op(O.INT_AND, b.op(O.INT_OR, x, y), b.op(O.INT_XOR, out, 0xFF))
         carry = b.shift(b.join(b.op(O.INT_AND, x, y), either), -7)
     else:
-        carry = b.test(O.INT_LESS, total, right)
+        carry = b.op(O.INT_LESS, total, right)
     codes = [negative(b, result), zero(b, result, sticky=extend), overflow, carry]
     if changed & X:
         codes.append(b.shift(carry, 4))
@@ -87,10 +87,10 @@ def decimal(b, left, right, *, subtracting):
         result = b.op(O.INT_SUB, result, b.op(O.INT_MULT, borrow, 0x60))
         carry = b.op(O.INT_AND, b.shift(b.join(result, binary), -8), 1)
     else:
-        low = b.test(O.INT_LESS, const(9, 2), b.op(O.INT_AND, binary, 15))
+        low = b.op(O.INT_LESS, const(9, 2), b.op(O.INT_AND, binary, 15))
         adjust = b.op(O.INT_MULT, b.join(half, b.zext(low, 2)), 6)
         result = b.op(O.INT_ADD, binary, adjust)
-        high = b.zext(b.test(O.INT_LESS, const(0x9F, 2), result), 2)
+        high = b.zext(b.op(O.INT_LESS, const(0x9F, 2), result), 2)
         result = b.op(O.INT_ADD, result, b.op(O.INT_MULT, high, 0x60))
         carry = high
     carry, result = part(carry, 1), part(result, 1)
@@ -125,17 +125,17 @@ def divide(b, dividend, divisor, *, signed, overflow):
         dividend = _negate_if(b, dividend, signs[0])
         divisor = _negate_if(b, divisor, signs[1])
     set_flags(b, NZVC, const(N | V))
-    overflow(b.test(O.INT_LESSEQUAL, divisor, part(dividend, 2, 2)))
+    overflow(b.op(O.INT_LESSEQUAL, divisor, part(dividend, 2, 2)))
     work, step = b.zext(dividend, 8), b.shift(b.zext(divisor, 8), 16)
     for _ in range(16):
         work = b.shift(work, 1)
-        fits = b.zext(b.test(O.INT_LESSEQUAL, step, work), 8)
+        fits = b.zext(b.op(O.INT_LESSEQUAL, step, work), 8)
         work = b.op(O.INT_ADD, b.op(O.INT_SUB, work, b.op(O.INT_MULT, step, fits)), fits)
     quotient, remainder = part(work, 2), part(work, 2, 2)
     if signed:
         differ = b.op(O.INT_XOR, *signs)
         limit = b.op(O.INT_ADD, b.zext(differ, 2), 0x7FFF)
-        overflow(b.test(O.INT_LESS, limit, quotient))
+        overflow(b.op(O.INT_LESS, limit, quotient))
         quotient = _negate_if(b, quotient, differ)
         remainder = _negate_if(b, remainder, signs[0])
     logical(b, quotient)
@@ -150,7 +150,7 @@ def _left(b, value, count, *, arithmetic):
         return result, carry, ()
     changes = b.op(O.INT_XOR, value, b.shift(value, 1))
     kept = b.op(O.INT_RIGHT, b.op(O.INT_LEFT, changes, count), count)
-    return result, carry, (b.shift(b.test(O.INT_NOTEQUAL, kept, changes), 1),)
+    return result, carry, (b.shift(b.op(O.INT_NOTEQUAL, kept, changes), 1),)
 
 
 def _right(b, value, count, *, arithmetic):
@@ -163,7 +163,7 @@ def _right(b, value, count, *, arithmetic):
     result, carry = part(b.shift(wide, -1), value.width), bit(b, wide)
     if arithmetic:
         result = b.op(O.INT_XOR, result, fill)
-        shifted = b.test(O.INT_NOTEQUAL, count, 0)
+        shifted = b.op(O.INT_NOTEQUAL, count, 0)
         carry = b.op(O.INT_AND, b.op(O.INT_XOR, carry, flag), shifted)
     return result, carry, ()
 
@@ -174,7 +174,7 @@ def _remainder(b, count, modulus):
         return const(count.offset % modulus)
     for multiple in (4 * modulus, 2 * modulus, modulus):
         if multiple < 64:
-            over = b.test(O.INT_LESSEQUAL, const(multiple), count)
+            over = b.op(O.INT_LESSEQUAL, const(multiple), count)
             count = b.op(O.INT_SUB, count, b.op(O.INT_MULT, over, multiple))
     return count
 
@@ -197,7 +197,7 @@ def shift(b, kind, value, count, *, left):
     """Shift by a byte count below 64. ``kind`` is 0 arithmetic, 1 logical, 2 through X, 3
     a plain rotation."""
     flags = ()
-    moved = b.test(O.INT_NOTEQUAL, count, 0)
+    moved = b.op(O.INT_NOTEQUAL, count, 0)
     if kind < 2:
         result, carry, flags = (_left if left else _right)(b, value, count, arithmetic=not kind)
         kept = b.op(O.INT_AND, CCR, b.op(O.INT_MULT, b.op(O.INT_XOR, moved, 1), X))
@@ -222,4 +222,4 @@ def condition(b, number):
         value = b.op(O.INT_AND, b.op(O.INT_XOR, b.shift(CCR, -2), CCR), V)
         if pair == 7:
             value = b.join(value, b.op(O.INT_AND, CCR, Z))
-    return b.test(O.INT_NOTEQUAL if number & 1 else O.INT_EQUAL, value, 0)
+    return b.op(O.INT_NOTEQUAL if number & 1 else O.INT_EQUAL, value, 0)

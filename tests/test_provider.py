@@ -4,7 +4,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import capstone
-from deity_informant_ir import Address, InstructionEffects, Site
+from deity_informant_ir import Address, InstructionEffects, Provider, Site
 import pytest
 
 from deity_informant_68000 import FETCH_BYTES, M68000, Registers
@@ -146,3 +146,9 @@ def test_transfers():
 def test_registers_round_trip():
     registers = Registers(tuple(range(8)), tuple(range(8, 16)), 16, 0x2704)
     assert len(registers.pack()) == 70 and Registers.unpack(registers.pack()) == registers
+
+
+def test_provider_facts():
+    assert isinstance(M68000(), Provider) and M68000.name == "68000"
+    assert M68000.register_bytes == len(Registers().pack())
+    assert (M68000.fetch_bytes, 1 << M68000.address_bits) == (FETCH_BYTES, TOP)
