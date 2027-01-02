@@ -19,14 +19,22 @@ RUN /venv/bin/python -m build --no-isolation --outdir /dist \
 FROM scratch AS vectors
 ADD https://github.com/SingleStepTests/m68000.git#64b253116a3de04aaac4346c43680960dc9b67e5 /
 
+FROM base AS bare
+WORKDIR /src
+COPY --from=build /dist /dist
+COPY pyproject.toml tools/bare_imports.py ./
+RUN pip install --no-cache-dir /dist/*.whl && pip check && python bare_imports.py > /bare.txt
+
 FROM base AS test
 ENV PATH="/venv/bin:${PATH}" OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2
 COPY --from=build /venv /venv
 COPY --from=build /dist /dist
+COPY --from=bare /bare.txt /bare.txt
 WORKDIR /src
 COPY pyproject.toml .
 COPY deity_informant_68000 deity_informant_68000
 COPY tests tests
+COPY tools tools
 WORKDIR /checks
 COPY --from=vectors /v1 .vectors
 COPY pyproject.toml .
